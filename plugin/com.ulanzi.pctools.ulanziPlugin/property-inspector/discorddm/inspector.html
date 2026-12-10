@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../../libs/css/uspi.css">
+  <style>.uspi-item-label{width:90px}.hint{font-size:12px;opacity:.65;margin:6px 0 0 4px;line-height:1.45}</style>
+</head>
+<body>
+  <div class="uspi-wrapper">
+    <form id="property-inspector">
+      <div class="uspi-item">
+        <div class="uspi-item-label">Chat link</div>
+        <input class="uspi-item-value" type="text" name="link" placeholder="https://discord.com/channels/@me/…">
+      </div>
+      <div class="uspi-item">
+        <div class="uspi-item-label">Message</div>
+        <input class="uspi-item-value" type="text" name="message" placeholder="I'm online 👋">
+      </div>
+    </form>
+    <div class="hint">Opens the chat in your Discord app, pastes the message and presses Enter, so it's sent as you.
+      Link: Discord settings → Advanced → Developer Mode on, then right-click the DM in your DM list → Copy Link
+      (or Copy Channel ID). Server channels work too. Your clipboard is restored afterwards.</div>
+  </div>
+  <script src="../../libs/js/constants.js"></script>
+  <script src="../../libs/js/eventEmitter.js"></script>
+  <script src="../../libs/js/timers.js"></script>
+  <script src="../../libs/js/utils.js"></script>
+  <script src="../../libs/js/ulanziApi.js"></script>
+  <script>
+    const form = document.getElementById('property-inspector');
+    const load = j => { if (j && j.param) Utils.setFormValue(j.param, form); };
+    $UD.connect('com.ulanzi.ulanzistudio.pctools.discorddm');
+    $UD.onAdd(load);
+    $UD.onParamFromApp(load);
+    form.addEventListener('input', Utils.debounce(() => $UD.sendParamFromPlugin(Utils.getFormValue(form)), 400));
+  </script>
+</body>
+</html>

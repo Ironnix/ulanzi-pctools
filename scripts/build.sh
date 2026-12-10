@@ -14,7 +14,7 @@ cp -r plugin/$NAME/. "$OUT/"
 cp -r sdk/plugin-common-html/{js,css,assets} "$OUT/libs/"
 
 # native helper (versioned file name so an update never collides with a running, locked helper)
-x86_64-w64-mingw32-gcc -Os -s -static -Wall -Wl,--no-insert-timestamp -o "$OUT/plugin/pchelper-$BUILD.exe" src/helper/pchelper.c -lole32 -luuid
+x86_64-w64-mingw32-gcc -Os -s -static -Wall -Wl,--no-insert-timestamp -o "$OUT/plugin/pchelper-$BUILD.exe" src/helper/pchelper.c -lole32 -luuid -lshell32
 
 # plugin service, bundled into a single file
 npx esbuild src/app.js --bundle --platform=node --target=node20 --format=cjs \

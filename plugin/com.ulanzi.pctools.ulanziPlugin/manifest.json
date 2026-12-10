@@ -261,6 +261,30 @@
         "Keypad"
       ],
       "Devices": []
+    },
+    {
+      "Name": "Discord DM",
+      "Icon": "resources/dm.png",
+      "UUID": "com.ulanzi.ulanzistudio.pctools.discorddm",
+      "Tooltip": "Open a chat in the Discord app and send a message as you",
+      "PropertyInspectorPath": "property-inspector/discorddm/inspector.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Discord DM",
+          "Image": "resources/dm.png"
+        },
+        {
+          "Name": "Sent",
+          "Image": "resources/ping-sent.png"
+        }
+      ],
+      "SupportedInMultiActions": true,
+      "DisableAutomaticStates": true,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
     }
   ],
   "OS": [

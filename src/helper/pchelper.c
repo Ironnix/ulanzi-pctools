@@ -10,12 +10,13 @@
  *   setout <id>             -> OK out=<id>
  *   phones                  -> PHONE <id>\t<name> ... / END   (paired phones that can stream to this PC)
  *   phone connect|disconnect|toggle|status [id] -> OK phone=<0|1>
+ *   discordsend <discord://link>\t<text> -> OK discord sent   (opens the chat in the Discord app, pastes, Enter)
  * Unsolicited events (pushed by Windows, only when something changes):
  *   EVENT mic=<0|1|-1>      default microphone muted/unmuted or default mic changed
  *   EVENT out=<id>          default output device changed
  *   EVENT phone=<0|1>       phone audio connection opened/closed (also when the phone drops it)
  *
- * Build: x86_64-w64-mingw32-gcc -Os -s -static -o pchelper.exe pchelper.c -lole32 -luuid
+ * Build: x86_64-w64-mingw32-gcc -Os -s -static -o pchelper.exe pchelper.c -lole32 -luuid -lshell32
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -26,6 +27,8 @@
 #include <functiondiscoverykeys_devpkey.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <shellapi.h>
 
 static CRITICAL_SECTION g_out; /* stdout is shared by replies and event threads */
 #define OUT_BEGIN() EnterCriticalSection(&g_out)
@@ -529,6 +532,117 @@ static void cmd_phone(const char *args) {
 }
 
 
+/* ======================================================================= discord (client-side)
+ * discordsend <discord link>\t<text>
+ * Opens the chat in the Discord app via its discord:// link, pastes the text and presses Enter,
+ * then restores the clipboard and (if possible) the window that had focus before.
+ * Input goes only to Discord's own window, never to a game.
+ */
+static int is_discord_window(HWND w) {
+    if (!w) return 0;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return 0;
+    WCHAR path[MAX_PATH];
+    DWORD n = MAX_PATH;
+    int ok = QueryFullProcessImageNameW(p, 0, path, &n) && wcsstr(path, L"Discord") != NULL;
+    CloseHandle(p);
+    return ok;
+}
+
+static WCHAR *clip_get(void) { /* returns malloc'd copy of the clipboard text, or NULL */
+    WCHAR *copy = NULL;
+    if (!OpenClipboard(NULL)) return NULL;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (h) {
+        const WCHAR *src = (const WCHAR *)GlobalLock(h);
+        if (src) {
+            size_t len = wcslen(src) + 1;
+            copy = (WCHAR *)malloc(len * sizeof(WCHAR));
+            if (copy) memcpy(copy, src, len * sizeof(WCHAR));
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    return copy;
+}
+
+static int clip_set(const WCHAR *text) {
+    size_t bytes = (wcslen(text) + 1) * sizeof(WCHAR);
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!g) return 0;
+    memcpy(GlobalLock(g), text, bytes);
+    GlobalUnlock(g);
+    for (int i = 0; i < 10; i++) { /* clipboard can be briefly busy */
+        if (OpenClipboard(NULL)) {
+            EmptyClipboard();
+            int ok = SetClipboardData(CF_UNICODETEXT, g) != NULL;
+            CloseClipboard();
+            if (!ok) GlobalFree(g);
+            return ok;
+        }
+        Sleep(20);
+    }
+    GlobalFree(g);
+    return 0;
+}
+
+static void send_keys(const WORD *vks, int count) { /* press all in order, release in reverse */
+    INPUT in[16];
+    int n = 0;
+    for (int i = 0; i < count && n < 8; i++) {
+        ZeroMemory(&in[n], sizeof(INPUT)); in[n].type = INPUT_KEYBOARD; in[n].ki.wVk = vks[i]; n++;
+    }
+    for (int i = count - 1; i >= 0 && n < 16; i--) {
+        ZeroMemory(&in[n], sizeof(INPUT)); in[n].type = INPUT_KEYBOARD; in[n].ki.wVk = vks[i];
+        in[n].ki.dwFlags = KEYEVENTF_KEYUP; n++;
+    }
+    SendInput((UINT)n, in, sizeof(INPUT));
+}
+
+static void cmd_discordsend(const char *args) {
+    const char *tab = strchr(args, '\t');
+    if (!tab) { printf("ERR discord usage: discordsend <link>\\t<text>\n"); return; }
+    WCHAR link[600], text[2100];
+    char linkbuf[600];
+    size_t ll = (size_t)(tab - args);
+    if (ll >= sizeof linkbuf) { printf("ERR discord link too long\n"); return; }
+    memcpy(linkbuf, args, ll); linkbuf[ll] = 0;
+    if (strncmp(linkbuf, "discord://", 10) != 0) { printf("ERR discord link must start with discord://\n"); return; }
+    if (!MultiByteToWideChar(CP_UTF8, 0, linkbuf, -1, link, 600) ||
+        !MultiByteToWideChar(CP_UTF8, 0, tab + 1, -1, text, 2100) || !text[0]) {
+        printf("ERR discord bad text\n"); return;
+    }
+
+    HWND before = GetForegroundWindow();
+    if ((INT_PTR)ShellExecuteW(NULL, L"open", link, NULL, NULL, SW_SHOWNORMAL) <= 32) {
+        printf("ERR discord app not installed (discord:// link not handled)\n"); return;
+    }
+    /* wait until Discord is in front (up to 20 s, it may have to start first) */
+    DWORD start = GetTickCount();
+    while (!is_discord_window(GetForegroundWindow())) {
+        if (GetTickCount() - start > 20000) { printf("ERR discord window did not come to front\n"); return; }
+        Sleep(50);
+    }
+    int was_running = GetTickCount() - start < 1500;
+    Sleep(was_running ? 700 : 3000); /* let Discord switch to the chat (longer after a cold start) */
+    if (!is_discord_window(GetForegroundWindow())) { printf("ERR discord lost focus\n"); return; }
+
+    WCHAR *saved = clip_get();
+    if (!clip_set(text)) { free(saved); printf("ERR discord clipboard busy\n"); return; }
+    static const WORD paste[] = {VK_CONTROL, 'V'};
+    static const WORD enter[] = {VK_RETURN};
+    send_keys(paste, 2);
+    Sleep(150);
+    send_keys(enter, 1);
+    Sleep(250);
+    if (saved) { clip_set(saved); free(saved); }
+
+    if (before && !is_discord_window(before)) SetForegroundWindow(before); /* best effort */
+    printf("OK discord sent\n");
+}
+
 /* ======================================================================= media */
 static const struct { const char *name; int appcmd; int slot; } MEDIA[] = {
     {"playpause", 14, SESSION_TryTogglePlayPauseAsync},
@@ -563,6 +677,7 @@ static void run(char *line) {
     else if (strncmp(line, "setout ", 7) == 0) cmd_setout(line + 7);
     else if (strcmp(line, "phones") == 0) cmd_phones();
     else if (strncmp(line, "phone ", 6) == 0) cmd_phone(line + 6);
+    else if (strncmp(line, "discordsend ", 12) == 0) cmd_discordsend(line + 12);
     else printf("ERR unknown command '%s'\n", line);
     OUT_END();
 }

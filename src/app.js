@@ -3,6 +3,7 @@
 //   micmute     : toggle default microphone mute, key shows live state
 //   audioswitch : switch default output between two devices (e.g. headset <-> speakers)
 //   terminal    : open a cmd window running a command, e.g. ssh user@host
+//   discorddm   : open a DM/channel in the Discord app and send a message as you (client-side)
 //   discord     : post a message via a Discord webhook (e.g. ping a friend that you're online)
 //   phone       : stream phone audio to the PC over Bluetooth (AudioPlaybackConnection), toggle on/off
 // Everything goes through pchelper.exe (Windows APIs, no emulated key presses).
@@ -191,6 +192,7 @@ async function runAction(ctx, k) {
   }
 
   if (k.action === 'discord') return sendDiscord(ctx, k);
+  if (k.action === 'discorddm') return sendDiscordApp(ctx, k);
 
   if (k.action === 'terminal') {
     const command = (k.settings.command || '').trim();
@@ -240,6 +242,33 @@ async function sendDiscord(ctx, k) {
     console.warn('[pctools] discord webhook failed:', e.message);
     lastSent.delete(ctx);
     $UD.toast('Discord: message not sent (' + e.message + ')');
+    $UD.showAlert(ctx);
+  }
+}
+
+// ---------------------------------------------------------------- discord app (client-side DM)
+// Accepts https://discord.com/channels/@me/<id>, https://discord.com/channels/<guild>/<channel>,
+// discord://-/channels/..., or just a DM channel id.
+function toDiscordLink(input) {
+  const v = String(input || '').trim();
+  if (/^\d{5,25}$/.test(v)) return `discord://-/channels/@me/${v}`;
+  const m = v.match(/^(?:https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com|discord:\/\/-?)\/channels\/(@me|\d+)\/(\d+)\/?$/);
+  return m ? `discord://-/channels/${m[1]}/${m[2]}` : null;
+}
+
+async function sendDiscordApp(ctx, k) {
+  const link = toDiscordLink(k.settings.link);
+  if (!link) { $UD.toast('Discord DM: paste the chat link (or DM channel ID) in the key settings first'); return $UD.showAlert(ctx); }
+  if (Date.now() - (lastSent.get(ctx) || 0) < 5000) return; // ignore double presses
+  lastSent.set(ctx, Date.now());
+  const text = ((k.settings.message || '').trim() || "I'm online 👋").replace(/[\r\n\t]+/g, ' ');
+  const r = await request(`discordsend ${link}\t${text}`);
+  if (r && r.startsWith('OK')) {
+    $UD.setStateIcon(ctx, 1);
+    setTimeout(() => $UD.setStateIcon(ctx, 0), 2000);
+  } else {
+    lastSent.delete(ctx);
+    $UD.toast('Discord DM: ' + (r ? r.replace(/^ERR discord /, '') : 'no answer from helper'));
     $UD.showAlert(ctx);
   }
 }
