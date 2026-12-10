@@ -237,6 +237,30 @@
         "Keypad"
       ],
       "Devices": []
+    },
+    {
+      "Name": "Discord Ping",
+      "Icon": "resources/ping.png",
+      "UUID": "com.ulanzi.ulanzistudio.pctools.discord",
+      "Tooltip": "Post a message via a Discord webhook (e.g. tell a friend you're online)",
+      "PropertyInspectorPath": "property-inspector/discord/inspector.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Discord Ping",
+          "Image": "resources/ping.png"
+        },
+        {
+          "Name": "Sent",
+          "Image": "resources/ping-sent.png"
+        }
+      ],
+      "SupportedInMultiActions": true,
+      "DisableAutomaticStates": true,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
     }
   ],
   "OS": [

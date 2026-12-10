@@ -15,6 +15,7 @@ Ulanzi's built-in *Multimedia* action works by simulating media keys. Games that
 | Mic Mute | Toggles mute on the default microphone; the key shows the live state | Core Audio `IAudioEndpointVolume` |
 | Audio Output Switch | Switches the default output between two devices (e.g. headset ↔ speakers) | Core Audio + `IPolicyConfig` |
 | Phone Audio | Streams your phone's audio to the PC over Bluetooth (A2DP sink); press again to disconnect | `Windows.Media.Audio.AudioPlaybackConnection` (Windows 10 2004+) |
+| Discord Ping | Posts a message to a channel via webhook and pings the friends you list (e.g. "I'm online") | Discord webhook (HTTPS POST); no account token |
 | SSH / Terminal | Opens `cmd.exe /k <command>` in a new window, e.g. `ssh user@host` (set in the key settings) | — |
 
 ## Resource use

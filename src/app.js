@@ -3,6 +3,7 @@
 //   micmute     : toggle default microphone mute, key shows live state
 //   audioswitch : switch default output between two devices (e.g. headset <-> speakers)
 //   terminal    : open a cmd window running a command, e.g. ssh user@host
+//   discord     : post a message via a Discord webhook (e.g. ping a friend that you're online)
 //   phone       : stream phone audio to the PC over Bluetooth (AudioPlaybackConnection), toggle on/off
 // Everything goes through pchelper.exe (Windows APIs, no emulated key presses).
 // Status is event-driven: Windows notifies the helper on changes, nothing polls.
@@ -189,6 +190,8 @@ async function runAction(ctx, k) {
     return onEvent(r.slice(3)); // OK phone=1
   }
 
+  if (k.action === 'discord') return sendDiscord(ctx, k);
+
   if (k.action === 'terminal') {
     const command = (k.settings.command || '').trim();
     if (!command) { $UD.toast('SSH / Terminal: enter a command in the key settings first'); return $UD.showAlert(ctx); }
@@ -202,6 +205,42 @@ async function runAction(ctx, k) {
     });
     child.on('error', () => $UD.showAlert(ctx));
     child.unref();
+  }
+}
+
+// ---------------------------------------------------------------- discord webhook
+const WEBHOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
+const lastSent = new Map(); // context -> timestamp (cooldown against double presses)
+
+async function sendDiscord(ctx, k) {
+  const url = (k.settings.webhookUrl || '').trim();
+  if (!WEBHOOK_RE.test(url)) { $UD.toast('Discord: paste a webhook URL in the key settings first'); return $UD.showAlert(ctx); }
+  if (Date.now() - (lastSent.get(ctx) || 0) < 5000) return; // ignore double presses
+  lastSent.set(ctx, Date.now());
+
+  const text = (k.settings.message || '').trim() || "I'm online 👋";
+  const ids = String(k.settings.mention || '').split(/[\s,]+/).filter((x) => /^\d{5,25}$/.test(x));
+  const body = {
+    content: (ids.map((id) => `<@${id}>`).join(' ') + ' ' + text).trim(),
+    allowed_mentions: { parse: [], users: ids }, // only ping the people listed, never @everyone
+  };
+  if ((k.settings.username || '').trim()) body.username = k.settings.username.trim();
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    $UD.setStateIcon(ctx, 1); // "sent" tick
+    setTimeout(() => $UD.setStateIcon(ctx, 0), 2000);
+  } catch (e) {
+    console.warn('[pctools] discord webhook failed:', e.message);
+    lastSent.delete(ctx);
+    $UD.toast('Discord: message not sent (' + e.message + ')');
+    $UD.showAlert(ctx);
   }
 }
 

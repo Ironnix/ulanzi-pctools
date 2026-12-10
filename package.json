@@ -1,6 +1,6 @@
 {
   "name": "ulanzi-pctools",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "description": "PC Tools: lightweight Ulanzi Studio plugin for media keys, mic mute, audio output switching, phone audio and SSH, without emulated key presses.",
   "license": "MIT",
